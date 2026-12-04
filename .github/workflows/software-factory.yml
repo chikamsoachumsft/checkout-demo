@@ -1,0 +1,322 @@
+name: Agentic Return Software Factory (Option 2)
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      spec_id:
+        description: 'Spec / Ticket ID (e.g. DEV-142)'
+        required: true
+        default: 'DEV-142'
+      spec_prompt:
+        description: 'Task instructions for the headless worker'
+        required: false
+        default: 'Enforce idempotent webhook retries and ensure all checkout idempotency tests pass.'
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+
+env:
+  AR_FACTORY_MODE: '1'
+  AR_FACTORY_RUN_ID: gh-run-${{ github.run_id }}
+
+jobs:
+  resolve_spec:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'factory-ready'
+    runs-on: ubuntu-latest
+    outputs:
+      spec_id: ${{ steps.extract.outputs.spec_id }}
+      spec_prompt: ${{ steps.extract.outputs.spec_prompt }}
+      branch: ${{ steps.extract.outputs.branch }}
+    steps:
+      - id: extract
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            SPEC_ID="${{ inputs.spec_id }}"
+            SPEC_PROMPT="${{ inputs.spec_prompt }}"
+          else
+            TITLE="${{ github.event.issue.title }}"
+            MATCH=$(echo "$TITLE" | grep -oE '[A-Z]{2,10}-[0-9]{1,6}' | head -n 1 || true)
+            SPEC_ID="${MATCH:-ISSUE-${{ github.event.issue.number }}}"
+            SPEC_PROMPT="$TITLE — ${{ github.event.issue.body }}"
+          fi
+          echo "spec_id=$SPEC_ID" >> "$GITHUB_OUTPUT"
+          echo "branch=factory/$SPEC_ID" >> "$GITHUB_OUTPUT"
+          {
+            echo "spec_prompt<<EOF"
+            echo "$SPEC_PROMPT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Job 1: Isolated Worker Attempt #1 (Fresh Ubuntu VM)
+  # ---------------------------------------------------------------------------
+  worker_attempt_1:
+    needs: resolve_spec
+    runs-on: ubuntu-latest
+    outputs:
+      pr_number: ${{ steps.pr.outputs.pr_number }}
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      AR_API_KEY: ${{ secrets.AR_API_KEY }}
+      AR_SERVER_URL: ${{ secrets.AR_SERVER_URL }}
+      AR_SPEC_ID: ${{ needs.resolve_spec.outputs.spec_id }}
+      AR_STAGE: worker
+      AR_ATTEMPT: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Create or reset factory branch
+        run: |
+          git config user.name "agentic-return-factory[bot]"
+          git config user.email "factory-bot@agenticreturn.local"
+          git checkout -B "${{ needs.resolve_spec.outputs.branch }}"
+
+      - name: Run headless Claude Code (Option 2 repo hooks fire automatically)
+        env:
+          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
+        run: |
+          npx -y @anthropic-ai/claude-code \
+            -p "${{ needs.resolve_spec.outputs.spec_prompt }}" \
+            --dangerously-skip-permissions
+
+      - name: Commit, push branch, and open Pull Request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "factory(${{ needs.resolve_spec.outputs.spec_id }}): attempt #1"
+          else
+            git commit --allow-empty -m "factory(${{ needs.resolve_spec.outputs.spec_id }}): attempt #1 (no diff)"
+          fi
+          git push -u origin "${{ needs.resolve_spec.outputs.branch }}" --force-with-lease
+
+          EXISTING_PR=$(gh pr list --head "${{ needs.resolve_spec.outputs.branch }}" --json number -q '.[0].number' || true)
+          if [ -z "$EXISTING_PR" ]; then
+            PR_URL=$(gh pr create \
+              --base main \
+              --head "${{ needs.resolve_spec.outputs.branch }}" \
+              --title "${{ needs.resolve_spec.outputs.spec_id }}: Autonomous Factory Change" \
+              --body "Automated Option 2 Software Factory run \`$AR_FACTORY_RUN_ID\` for spec \`${{ needs.resolve_spec.outputs.spec_id }}\`." \
+              --draft)
+            EXISTING_PR=$(echo "$PR_URL" | grep -oE '[0-9]+$' || true)
+          fi
+          echo "pr_number=$EXISTING_PR" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Job 2: Independent Verifier Attempt #1 (Separate Clean Container, No Agent)
+  # ---------------------------------------------------------------------------
+  verifier_attempt_1:
+    needs: [resolve_spec, worker_attempt_1]
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.verify.outputs.passed }}
+    env:
+      AR_API_KEY: ${{ secrets.AR_API_KEY }}
+      AR_SERVER_URL: ${{ secrets.AR_SERVER_URL }}
+      AR_SPEC_ID: ${{ needs.resolve_spec.outputs.spec_id }}
+      AR_PR_NUMBER: ${{ needs.worker_attempt_1.outputs.pr_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve_spec.outputs.branch }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Run isolated test suite & report verifier status
+        id: verify
+        run: |
+          START_TS=$(date +%s)
+          set +e
+          npm test > verify_out.txt 2>&1
+          TEST_EXIT=$?
+          set -e
+          cat verify_out.txt
+          END_TS=$(date +%s)
+          ELAPSED=$((END_TS - START_TS))
+          RUNNER_COST=$(node -e "console.log(((Math.max(15, $ELAPSED) / 60) * 0.008).toFixed(4))")
+
+          if [ "$TEST_EXIT" -eq 0 ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+            if [ -n "$AR_SERVER_URL" ]; then
+              curl -sS -X POST "$AR_SERVER_URL/v1/telemetry/factory-status" \
+                -H "Content-Type: application/json" \
+                -H "Authorization: Bearer $AR_API_KEY" \
+                -d "$(node -e 'console.log(JSON.stringify({
+                  spec_id: process.env.AR_SPEC_ID,
+                  factory_run_id: process.env.AR_FACTORY_RUN_ID,
+                  attempt_number: 1,
+                  stage_status: "passed",
+                  runner_cost_est_usd: Number(process.argv[1]),
+                  pr_number: process.env.AR_PR_NUMBER || null,
+                  repo_name: process.env.GITHUB_REPOSITORY
+                }))' "$RUNNER_COST")" || true
+            fi
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            TAIL_ERR=$(tail -n 30 verify_out.txt)
+            if [ -n "$AR_SERVER_URL" ]; then
+              # 1. Log DEAD_END into Agentic Return shared memory so Attempt #2 avoids this failure
+              curl -sS -X POST "$AR_SERVER_URL/v1/factory/dead-end" \
+                -H "Content-Type: application/json" \
+                -H "Authorization: Bearer $AR_API_KEY" \
+                -d "$(node -e 'console.log(JSON.stringify({
+                  spec_id: process.env.AR_SPEC_ID,
+                  repo_name: process.env.GITHUB_REPOSITORY,
+                  entry_type: "DEAD_END",
+                  title: "Verifier Attempt #1 failed npm test",
+                  summary: process.argv[1].slice(0, 350),
+                  body: process.argv[1].slice(0, 4000),
+                  attempt_number: 1,
+                  factory_run_id: process.env.AR_FACTORY_RUN_ID
+                }))' "$TAIL_ERR")" || true
+
+              # 2. Mark Attempt #1 as failed_verify (Scrap)
+              curl -sS -X POST "$AR_SERVER_URL/v1/telemetry/factory-status" \
+                -H "Content-Type: application/json" \
+                -H "Authorization: Bearer $AR_API_KEY" \
+                -d "$(node -e 'console.log(JSON.stringify({
+                  spec_id: process.env.AR_SPEC_ID,
+                  factory_run_id: process.env.AR_FACTORY_RUN_ID,
+                  attempt_number: 1,
+                  stage_status: "failed_verify",
+                  runner_cost_est_usd: Number(process.argv[1]),
+                  pr_number: process.env.AR_PR_NUMBER || null,
+                  repo_name: process.env.GITHUB_REPOSITORY
+                }))' "$RUNNER_COST")" || true
+            fi
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Job 3: Cold-Boot Retry Worker Attempt #2 (Injects DEAD_END via SessionStart)
+  # ---------------------------------------------------------------------------
+  worker_attempt_2:
+    needs: [resolve_spec, worker_attempt_1, verifier_attempt_1]
+    if: needs.verifier_attempt_1.outputs.passed == 'false'
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      AR_API_KEY: ${{ secrets.AR_API_KEY }}
+      AR_SERVER_URL: ${{ secrets.AR_SERVER_URL }}
+      AR_SPEC_ID: ${{ needs.resolve_spec.outputs.spec_id }}
+      AR_PR_NUMBER: ${{ needs.worker_attempt_1.outputs.pr_number }}
+      AR_STAGE: worker
+      AR_ATTEMPT: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve_spec.outputs.branch }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - name: Run headless Claude Code Attempt #2 (pulls DEAD_END via SessionStart)
+        env:
+          CLAUDE_PROJECT_DIR: ${{ github.workspace }}
+        run: |
+          npx -y @anthropic-ai/claude-code \
+            -p "Attempt #1 failed verification. Review the SessionStart DEAD_END context, avoid the broken approach, fix the failing tests for ${{ needs.resolve_spec.outputs.spec_id }}, and ensure npm test passes." \
+            --dangerously-skip-permissions
+
+      - name: Commit and push Attempt #2 fix to existing PR
+        run: |
+          git config user.name "agentic-return-factory[bot]"
+          git config user.email "factory-bot@agenticreturn.local"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "factory(${{ needs.resolve_spec.outputs.spec_id }}): attempt #2 (memory-guided fix)"
+            git push origin "${{ needs.resolve_spec.outputs.branch }}"
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Job 4: Independent Verifier Attempt #2 (Marks PR Ready for Merge)
+  # ---------------------------------------------------------------------------
+  verifier_attempt_2:
+    needs: [resolve_spec, worker_attempt_1, verifier_attempt_1, worker_attempt_2]
+    if: always() && (needs.verifier_attempt_1.outputs.passed == 'true' || needs.worker_attempt_2.result == 'success')
+    runs-on: ubuntu-latest
+    env:
+      AR_API_KEY: ${{ secrets.AR_API_KEY }}
+      AR_SERVER_URL: ${{ secrets.AR_SERVER_URL }}
+      AR_SPEC_ID: ${{ needs.resolve_spec.outputs.spec_id }}
+      AR_PR_NUMBER: ${{ needs.worker_attempt_1.outputs.pr_number }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Mark PR ready if Attempt #1 already passed
+        if: needs.verifier_attempt_1.outputs.passed == 'true'
+        run: |
+          if [ -n "$AR_PR_NUMBER" ]; then
+            gh pr ready "$AR_PR_NUMBER" || true
+          fi
+
+      - uses: actions/checkout@v4
+        if: needs.verifier_attempt_1.outputs.passed != 'true'
+        with:
+          ref: ${{ needs.resolve_spec.outputs.branch }}
+
+      - uses: actions/setup-node@v4
+        if: needs.verifier_attempt_1.outputs.passed != 'true'
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - run: npm ci
+        if: needs.verifier_attempt_1.outputs.passed != 'true'
+
+      - name: Re-verify Attempt #2 in fresh container
+        if: needs.verifier_attempt_1.outputs.passed != 'true'
+        run: |
+          START_TS=$(date +%s)
+          set +e
+          npm test > verify2_out.txt 2>&1
+          TEST_EXIT=$?
+          set -e
+          cat verify2_out.txt
+          END_TS=$(date +%s)
+          ELAPSED=$((END_TS - START_TS))
+          RUNNER_COST=$(node -e "console.log(((Math.max(15, $ELAPSED) / 60) * 0.008).toFixed(4))")
+          STATUS=$([ "$TEST_EXIT" -eq 0 ] && echo "passed" || echo "failed_verify")
+
+          if [ -n "$AR_SERVER_URL" ]; then
+            curl -sS -X POST "$AR_SERVER_URL/v1/telemetry/factory-status" \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $AR_API_KEY" \
+              -d "$(node -e 'console.log(JSON.stringify({
+                spec_id: process.env.AR_SPEC_ID,
+                factory_run_id: process.env.AR_FACTORY_RUN_ID,
+                attempt_number: 2,
+                stage_status: process.argv[1],
+                runner_cost_est_usd: Number(process.argv[2]),
+                pr_number: process.env.AR_PR_NUMBER || null,
+                repo_name: process.env.GITHUB_REPOSITORY
+              }))' "$STATUS" "$RUNNER_COST")" || true
+          fi
+
+          if [ "$TEST_EXIT" -eq 0 ] && [ -n "$AR_PR_NUMBER" ]; then
+            gh pr ready "$AR_PR_NUMBER" || true
+          fi
+          exit "$TEST_EXIT"

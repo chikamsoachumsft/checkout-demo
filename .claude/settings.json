@@ -2,11 +2,11 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "*",
+        "matcher": "",
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/agentreturn-hook.js --tool claude-code --event SessionStart",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.agentreturn/factory-hook.js --tool claude-code --event SessionStart",
             "timeout": 15
           }
         ]
@@ -18,6 +18,30 @@
           {
             "type": "command",
             "command": "node scripts/agentreturn-hook.js --tool claude-code --event UserPromptSubmit",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.agentreturn/factory-hook.js --tool claude-code --event PreToolUse",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.agentreturn/factory-hook.js --tool claude-code --event Stop",
             "timeout": 15
           }
         ]

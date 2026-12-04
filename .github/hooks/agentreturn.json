@@ -4,9 +4,9 @@
     "sessionStart": [
       {
         "type": "command",
-        "command": "node scripts/agentreturn-hook.js --tool github-copilot --event sessionStart",
-        "powershell": "node scripts/agentreturn-hook.js --tool github-copilot --event sessionStart",
-        "bash": "node scripts/agentreturn-hook.js --tool github-copilot --event sessionStart"
+        "command": "node .agentreturn/factory-hook.js --tool github-copilot --event SessionStart",
+        "powershell": "node .agentreturn/factory-hook.js --tool github-copilot --event SessionStart",
+        "bash": "node .agentreturn/factory-hook.js --tool github-copilot --event SessionStart"
       }
     ],
     "userPromptSubmitted": [
@@ -15,6 +15,22 @@
         "command": "node scripts/agentreturn-hook.js --tool github-copilot --event userPromptSubmitted",
         "powershell": "node scripts/agentreturn-hook.js --tool github-copilot --event userPromptSubmitted",
         "bash": "node scripts/agentreturn-hook.js --tool github-copilot --event userPromptSubmitted"
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "command": "node .agentreturn/factory-hook.js --tool github-copilot --event PreToolUse",
+        "powershell": "node .agentreturn/factory-hook.js --tool github-copilot --event PreToolUse",
+        "bash": "node .agentreturn/factory-hook.js --tool github-copilot --event PreToolUse"
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "command": "node .agentreturn/factory-hook.js --tool github-copilot --event Stop",
+        "powershell": "node .agentreturn/factory-hook.js --tool github-copilot --event Stop",
+        "bash": "node .agentreturn/factory-hook.js --tool github-copilot --event Stop"
       }
     ]
   }

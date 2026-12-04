@@ -5,6 +5,21 @@
       {
         "command": "node scripts/agentreturn-hook.js --tool cursor --event beforeSubmitPrompt"
       }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node .agentreturn/factory-hook.js --tool cursor --event PreToolUse"
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "node .agentreturn/factory-hook.js --tool cursor --event PreToolUse"
+      }
+    ],
+    "stop": [
+      {
+        "command": "node .agentreturn/factory-hook.js --tool cursor --event Stop"
+      }
     ]
   }
 }
