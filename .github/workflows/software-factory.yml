@@ -92,21 +92,24 @@ jobs:
         run: |
           MODEL=$(node -e '
             (async () => {
-              try {
-                const r = await fetch("https://api.anthropic.com/v1/models", {
-                  headers: {
-                    "x-api-key": process.env.ANTHROPIC_API_KEY || "",
-                    "anthropic-version": "2023-06-01",
-                    "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
-                  }
-                });
-                const j = await r.json();
-                const ids = (j.data || []).map((m) => m.id);
-                const pick = ids.find((id) => /claude-sonnet-4/i.test(id)) || ids.find((id) => /sonnet/i.test(id)) || ids[0] || "claude-sonnet-4-20250514";
-                process.stdout.write(pick);
-              } catch {
-                process.stdout.write("claude-sonnet-4-20250514");
+              const key = process.env.ANTHROPIC_API_KEY || "";
+              console.error("Key check: isAdminKey=" + key.startsWith("sk-ant-admin") + " len=" + key.length);
+              const r = await fetch("https://api.anthropic.com/v1/models", {
+                headers: {
+                  "x-api-key": key,
+                  "anthropic-version": "2023-06-01",
+                  "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+                }
+              });
+              const j = await r.json();
+              if (!r.ok) {
+                console.error("Anthropic /v1/models HTTP " + r.status + ": " + JSON.stringify(j));
+                process.exit(1);
               }
+              const ids = (j.data || []).map((m) => m.id);
+              console.error("Available models (" + ids.length + "): " + ids.slice(0, 8).join(", "));
+              const pick = ids.find((id) => /sonnet/i.test(id)) || ids[0];
+              process.stdout.write(pick);
             })();
           ')
           echo "Selected Anthropic model: $MODEL"
