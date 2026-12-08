@@ -90,8 +90,28 @@ jobs:
         env:
           CLAUDE_PROJECT_DIR: ${{ github.workspace }}
         run: |
+          MODEL=$(node -e '
+            (async () => {
+              try {
+                const r = await fetch("https://api.anthropic.com/v1/models", {
+                  headers: {
+                    "x-api-key": process.env.ANTHROPIC_API_KEY || "",
+                    "anthropic-version": "2023-06-01",
+                    "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+                  }
+                });
+                const j = await r.json();
+                const ids = (j.data || []).map((m) => m.id);
+                const pick = ids.find((id) => /claude-sonnet-4/i.test(id)) || ids.find((id) => /sonnet/i.test(id)) || ids[0] || "claude-sonnet-4-20250514";
+                process.stdout.write(pick);
+              } catch {
+                process.stdout.write("claude-sonnet-4-20250514");
+              }
+            })();
+          ')
+          echo "Selected Anthropic model: $MODEL"
           npx -y @anthropic-ai/claude-code \
-            --model sonnet \
+            --model "$MODEL" \
             -p "${{ needs.resolve_spec.outputs.spec_prompt }}" \
             --dangerously-skip-permissions
 
@@ -240,8 +260,28 @@ jobs:
         env:
           CLAUDE_PROJECT_DIR: ${{ github.workspace }}
         run: |
+          MODEL=$(node -e '
+            (async () => {
+              try {
+                const r = await fetch("https://api.anthropic.com/v1/models", {
+                  headers: {
+                    "x-api-key": process.env.ANTHROPIC_API_KEY || "",
+                    "anthropic-version": "2023-06-01",
+                    "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+                  }
+                });
+                const j = await r.json();
+                const ids = (j.data || []).map((m) => m.id);
+                const pick = ids.find((id) => /claude-sonnet-4/i.test(id)) || ids.find((id) => /sonnet/i.test(id)) || ids[0] || "claude-sonnet-4-20250514";
+                process.stdout.write(pick);
+              } catch {
+                process.stdout.write("claude-sonnet-4-20250514");
+              }
+            })();
+          ')
+          echo "Selected Anthropic model: $MODEL"
           npx -y @anthropic-ai/claude-code \
-            --model sonnet \
+            --model "$MODEL" \
             -p "Attempt #1 failed verification. Review the SessionStart DEAD_END context, avoid the broken approach, fix the failing tests for ${{ needs.resolve_spec.outputs.spec_id }}, and ensure npm test passes." \
             --dangerously-skip-permissions
 
