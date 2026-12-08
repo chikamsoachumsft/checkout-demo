@@ -3,7 +3,7 @@
   "hooks": {
     "beforeSubmitPrompt": [
       {
-        "command": "node scripts/agentreturn-hook.js --tool cursor --event beforeSubmitPrompt"
+        "command": "node .agentreturn/factory-hook.js --tool cursor --event beforeSubmitPrompt"
       }
     ],
     "beforeShellExecution": [

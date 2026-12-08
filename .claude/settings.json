@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node scripts/agentreturn-hook.js --tool claude-code --event UserPromptSubmit",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.agentreturn/factory-hook.js --tool claude-code --event UserPromptSubmit",
             "timeout": 15
           }
         ]
