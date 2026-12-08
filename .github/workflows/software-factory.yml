@@ -91,6 +91,7 @@ jobs:
           CLAUDE_PROJECT_DIR: ${{ github.workspace }}
         run: |
           npx -y @anthropic-ai/claude-code \
+            --model sonnet \
             -p "${{ needs.resolve_spec.outputs.spec_prompt }}" \
             --dangerously-skip-permissions
 
@@ -240,6 +241,7 @@ jobs:
           CLAUDE_PROJECT_DIR: ${{ github.workspace }}
         run: |
           npx -y @anthropic-ai/claude-code \
+            --model sonnet \
             -p "Attempt #1 failed verification. Review the SessionStart DEAD_END context, avoid the broken approach, fix the failing tests for ${{ needs.resolve_spec.outputs.spec_id }}, and ensure npm test passes." \
             --dangerously-skip-permissions
 
