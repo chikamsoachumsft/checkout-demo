@@ -22,6 +22,7 @@ permissions:
 env:
   AR_FACTORY_MODE: '1'
   AR_FACTORY_RUN_ID: gh-run-${{ github.run_id }}
+  ANTHROPIC_CUSTOM_HEADERS: 'anthropic-workspace-id: wrkspc_01LeW5KvWvQMHDpZeSXz8PTP'
 
 jobs:
   resolve_spec:
