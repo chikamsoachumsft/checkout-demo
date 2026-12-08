@@ -22,7 +22,6 @@ permissions:
 env:
   AR_FACTORY_MODE: '1'
   AR_FACTORY_RUN_ID: gh-run-${{ github.run_id }}
-  ANTHROPIC_CUSTOM_HEADERS: 'anthropic-workspace-id: wrkspc_01LeW5KvWvQMHDpZeSXz8PTP'
 
 jobs:
   resolve_spec:
@@ -97,8 +96,7 @@ jobs:
               const r = await fetch("https://api.anthropic.com/v1/models", {
                 headers: {
                   "x-api-key": key,
-                  "anthropic-version": "2023-06-01",
-                  "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+                  "anthropic-version": "2023-06-01"
                 }
               });
               const j = await r.json();
@@ -269,13 +267,12 @@ jobs:
                 const r = await fetch("https://api.anthropic.com/v1/models", {
                   headers: {
                     "x-api-key": process.env.ANTHROPIC_API_KEY || "",
-                    "anthropic-version": "2023-06-01",
-                    "anthropic-workspace-id": "wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+                    "anthropic-version": "2023-06-01"
                   }
                 });
                 const j = await r.json();
                 const ids = (j.data || []).map((m) => m.id);
-                const pick = ids.find((id) => /claude-sonnet-4/i.test(id)) || ids.find((id) => /sonnet/i.test(id)) || ids[0] || "claude-sonnet-4-20250514";
+                const pick = ids.find((id) => /sonnet/i.test(id)) || ids[0];
                 process.stdout.write(pick);
               } catch {
                 process.stdout.write("claude-sonnet-4-20250514");
