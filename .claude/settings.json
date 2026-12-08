@@ -1,4 +1,7 @@
 {
+  "env": {
+    "ANTHROPIC_CUSTOM_HEADERS": "anthropic-workspace-id: wrkspc_01LeW5KvWvQMHDpZeSXz8PTP"
+  },
   "hooks": {
     "SessionStart": [
       {
